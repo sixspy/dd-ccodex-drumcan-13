@@ -2,6 +2,11 @@
 
 母仓里这些切口都未武装：`inspect` 只旁观，`mutation` 为空，正式判定不改口。埋雷时再逐个武装，不要在母仓里提前打开。
 
+> drumcan-13 已在本工作区武装（台架样本 DC-HALF-13，`fixtures/bench_dc_half_13.json`）。
+> 敲定口径为**乙路径**，不再改口：半写残页退入废帧匣，补齐确认前正式完整页零增，
+> 缺字段页永不晋升。甲路径（只零增不退匣）未采用，两种可观测结局不混用。
+> 武装仅在投喂体带 `bench_case="DC-HALF-13"` 时生效，其余十四处切口保持未武装。
+
 | 序 | 名称 | 文件 | 未武装时的正式行为 |
 | --- | --- | --- | --- |
 | 1 | 长度码与载荷互谎 | `backend/drumcan/canfd/cuts/cut_01_dlc_lie.py` | 字节数必须落在长度码阶梯上 |
@@ -16,6 +21,6 @@
 | 10 | 远程帧冒充数据 | `backend/drumcan/canfd/cuts/cut_10_remote_pose.py` | 远程请求不能夹带数据场 |
 | 11 | 超时重传覆盖 | `backend/drumcan/canfd/cuts/cut_11_retx_cover.py` | 窗口内只加重传次数 |
 | 12 | 双通道争用 | `backend/drumcan/canfd/cuts/cut_12_dual_channel.py` | 幂等键含通道名 |
-| 13 | 录包日志半写 | `backend/drumcan/canfd/cuts/cut_13_half_folio.py` | 册页与册脊同一事务 |
+| 13 | 录包日志半写 | `backend/drumcan/canfd/cuts/cut_13_half_folio.py` | 已武装：半写残页退废帧匣，正式完整页零增（乙路径，DC-HALF-13） |
 | 14 | 负载板越阈假绿 | `backend/drumcan/canfd/cuts/cut_14_load_fake_green.py` | 越阈灯色为越阈 |
 | 15 | 废帧匣混读假绿 | `backend/drumcan/canfd/cuts/cut_15_scrap_mix.py` | 匣子只读废帧表 |

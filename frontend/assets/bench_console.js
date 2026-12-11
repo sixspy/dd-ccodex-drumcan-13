@@ -1,5 +1,7 @@
 const { createApp, ref, computed, onMounted } = Vue;
 
+const HALF_BENCH = "DC-HALF-13";
+
 async function drumFetch(path, options, token) {
   const headers = Object.assign({ "Content-Type": "application/json" }, (options && options.headers) || {});
   if (token) headers.Authorization = "Bearer " + token;
@@ -25,6 +27,7 @@ createApp({
     const scrap = ref([]);
     const board = ref({ channels: [] });
     const preview = ref(null);
+    const recoverMsg = ref({});
     const form = ref({
       channel: "CAN_A",
       arbitration_hex: "1A0",
@@ -33,11 +36,12 @@ createApp({
       brs_data: 1,
       esi: 0,
       dlc: 8,
-      payload_hex: "0102030405060708",
+      payload_hex: "0a1b2c3d4e5f6071",
       remote: false,
       sequence: 13,
       ecu_name: "INV-A",
       fd: true,
+      bench_case: "",
     });
 
     const util = computed(() => {
@@ -51,6 +55,7 @@ createApp({
       for (let i = 0; i + 1 < hx.length; i += 2) out.push(hx.slice(i, i + 2).toUpperCase());
       return out;
     });
+    const armedCount = computed(() => (preview.value && preview.value.report && preview.value.report.armed_cuts) || 0);
 
     async function refresh() {
       if (!token.value) return;
@@ -105,7 +110,7 @@ createApp({
     }
 
     function body() {
-      return {
+      const payload = {
         channel: form.value.channel,
         arbitration_hex: form.value.arbitration_hex,
         extended: !!form.value.extended,
@@ -119,6 +124,8 @@ createApp({
         ecu_name: form.value.ecu_name,
         fd: true,
       };
+      if (form.value.bench_case) payload.bench_case = form.value.bench_case;
+      return payload;
     }
 
     async function doPreview() {
@@ -139,11 +146,15 @@ createApp({
       err.value = "";
       busy.value = true;
       try {
-        const payload = body();
-        payload.idempotency_key = "live-" + payload.sequence + "-" + payload.arbitration_hex + "-" + Date.now();
-        const result = await drumFetch("/api/feed", { method: "POST", body: JSON.stringify(payload) }, token.value);
+        const result = await drumFetch("/api/feed", { method: "POST", body: JSON.stringify(body()) }, token.value);
         if (result.status !== 200) throw new Error(result.data.message || "投喂失败");
         preview.value = result.data;
+        const data = result.data;
+        if (data.disposition === "scrap" && data.half_write) {
+          err.value = "半写残页已退入废帧匣（页号 " + data.scrap_id + "），正式完整页零增";
+        } else if (data.disposition === "folio") {
+          err.value = "";
+        }
         form.value.sequence = Number(form.value.sequence || 0) + 1;
         await refresh();
       } catch (e) {
@@ -153,18 +164,44 @@ createApp({
       }
     }
 
+    function loadHalfBench() {
+      form.value.bench_case = HALF_BENCH;
+      form.value.payload_hex = "0a1b2c3d4e5f6071";
+    }
+
+    function clearBench() {
+      form.value.bench_case = "";
+    }
+
+    async function confirmRecover(row, full) {
+      recoverMsg.value = { id: row.id, text: "确认中…" };
+      const payload = full ? { payload_hex: "0a1b2c3d4e5f6071" } : { payload_hex: null };
+      const result = await drumFetch(
+        "/api/scrap/" + row.id + "/recover",
+        { method: "POST", body: JSON.stringify(payload) },
+        token.value,
+      );
+      if (result.status === 200) {
+        recoverMsg.value = { id: row.id, ok: true, text: "齐套完整帧已入册，新页号 " + result.data.folio_id };
+      } else {
+        recoverMsg.value = { id: row.id, ok: false, text: result.data.message || "确认被拒绝" };
+      }
+      await refresh();
+    }
+
     onMounted(refresh);
 
     return {
       token, display, username, password, err, busy, channels, folio, scrap, board,
-      preview, form, util, bytes, doLogin, logout, doPreview, doFeed,
+      preview, form, util, bytes, armedCount, recoverMsg, HALF_BENCH,
+      doLogin, logout, doPreview, doFeed, loadHalfBench, clearBench, confirmRecover,
     };
   },
   template: `
   <div v-if="!token" class="auth">
     <div class="auth-box">
       <h1>DRUMCAN</h1>
-      <p>车队 CAN FD 录包工作台 · 字段制单屏，不是五页签换皮</p>
+      <p>车队 CAN FD 录包工作台 · 半写禁出完整正式页（drumcan-13）</p>
       <input v-model="username" placeholder="工号"/>
       <input v-model="password" type="password" placeholder="口令"/>
       <button class="act" :disabled="busy" @click="doLogin">进入录包台</button>
@@ -182,6 +219,13 @@ createApp({
     <div class="work">
       <div class="card">
         <h2>CAN 帧投喂 · 字段格</h2>
+        <div class="row" style="margin-bottom:8px">
+          <button class="act" type="button" @click="loadHalfBench">载入台架 DC-HALF-13（半写）</button>
+          <button class="ghost" type="button" @click="clearBench">清除台架标记</button>
+          <span :class="form.bench_case === 'DC-HALF-13' ? 'err' : 'ok'">
+            {{ form.bench_case === 'DC-HALF-13' ? '切口十三已武装：半写将退废帧匣' : '未武装：正常整笔入册' }}
+          </span>
+        </div>
         <div class="grid2">
           <div>
             <label>通道</label>
@@ -219,7 +263,7 @@ createApp({
         </div>
       </div>
       <div class="card">
-        <h2>载荷字节格 / 判定回显</h2>
+        <h2>载荷字节格 / 判定回显 · 切口武装 {{ armedCount }}</h2>
         <div class="bytes">
           <div v-for="(b,i) in bytes" :key="i" class="byte" :class="{flag: i===0}">{{ b }}</div>
         </div>
@@ -228,28 +272,47 @@ createApp({
     </div>
     <div class="tables">
       <div class="card">
-        <h2>正式录包册</h2>
+        <h2>正式录包册 · 齐套展示栏（只列齐套完整页）</h2>
         <table>
-          <tr><th>ID</th><th>仲裁</th><th>DLC</th><th>BRS</th><th>ECU</th></tr>
+          <tr><th>ID</th><th>仲裁</th><th>DLC</th><th>载荷字节</th><th>齐套</th></tr>
           <tr v-for="r in folio" :key="r.id">
             <td>{{ r.id }}</td>
             <td>{{ r.arbitration_hex }}</td>
             <td>{{ r.dlc }}</td>
-            <td>{{ r.brs }}</td>
-            <td>{{ r.ecu_name }}</td>
+            <td>{{ r.payload_len }}</td>
+            <td :class="r.complete ? 'ok' : 'err'">{{ r.complete ? '齐套' : '残缺' }}</td>
           </tr>
         </table>
       </div>
       <div class="card">
-        <h2>废帧匣</h2>
+        <h2>废帧匣 · 半写残页补齐确认</h2>
         <table>
-          <tr><th>ID</th><th>摘要</th><th>时间</th></tr>
+          <tr><th>ID</th><th>摘要</th><th>载荷</th><th>确认</th></tr>
           <tr v-for="r in scrap" :key="r.id">
             <td>{{ r.id }}</td>
             <td>{{ r.summary }}</td>
-            <td>{{ r.wall_text }}</td>
+            <td class="err">{{ r.payload_hex }}</td>
+            <td>
+              <div class="row">
+                <button class="ghost" type="button" @click="confirmRecover(r, false)">空确认</button>
+                <button class="act" type="button" @click="confirmRecover(r, true)">齐套补齐</button>
+              </div>
+              <p v-if="recoverMsg.id === r.id" :class="recoverMsg.ok ? 'ok' : 'err'" style="margin:4px 0 0">
+                {{ recoverMsg.text }}
+              </p>
+            </td>
           </tr>
         </table>
+      </div>
+    </div>
+    <div class="card" style="margin:0 12px 12px">
+      <h2>总线负载板</h2>
+      <div v-for="c in board.channels" :key="c.channel" class="row" style="margin-bottom:6px">
+        <strong style="min-width:120px">{{ c.channel }} · {{ c.note }}</strong>
+        <div class="load" style="max-width:360px">
+          <i :style="{ width: Math.min(100, Number(c.load_pct) || 0) + '%', background: c.tone === 'alarm' ? 'var(--danger)' : (c.tone === 'watch' ? '#d8b46a' : 'var(--ok)') }"></i>
+        </div>
+        <span :class="c.tone === 'alarm' ? 'err' : 'ok'">{{ c.lamp }} {{ c.load_pct }}% / 门槛 {{ c.threshold_pct }}%</span>
       </div>
     </div>
   </div>

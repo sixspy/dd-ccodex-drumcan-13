@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from drumcan.canfd.reasons import pack
 from drumcan.services.decode_svc import judge
-from drumcan.services.guard_svc import bump_retry, commit_folio
+from drumcan.services.guard_svc import HalfWriteQuarantined, bump_retry, commit_folio
 from drumcan.services.scrap_svc import write_scrap
 
 
@@ -17,6 +18,29 @@ def _slim(report: dict, keep_stream: bool) -> dict:
     if not keep_stream:
         data.pop("cut_watch", None)
     return data
+
+
+def _quarantined_response(report: dict, exc: HalfWriteQuarantined) -> dict:
+    """乙口径唯一可观测结局：半写残页退入废帧匣，正式完整页零增。"""
+    data = _slim(report, False)
+    data["disposition"] = "scrap"
+    data["clean"] = False
+    reasons = list(data.get("reasons") or [])
+    packed = pack(exc.reason_code)
+    if not any(item.get("code") == packed["code"] for item in reasons):
+        reasons.append(packed)
+    data["reasons"] = reasons
+    return {
+        "ok": True,
+        "disposition": "scrap",
+        "would": "scrap",
+        "persisted": True,
+        "folio_id": None,
+        "scrap_id": exc.scrap_id,
+        "half_write": True,
+        "reason_code": exc.reason_code,
+        "report": data,
+    }
 
 
 def ingest(conn, body: dict, operator_name: str, persist: bool) -> dict:
@@ -55,7 +79,10 @@ def ingest(conn, body: dict, operator_name: str, persist: bool) -> dict:
             "scrap_id": scrap_id,
             "report": _slim(report, False),
         }
-    folio_id = commit_folio(conn, report, operator_name)
+    try:
+        folio_id = commit_folio(conn, report, operator_name)
+    except HalfWriteQuarantined as exc:
+        return _quarantined_response(report, exc)
     return {
         "ok": True,
         "disposition": "folio",

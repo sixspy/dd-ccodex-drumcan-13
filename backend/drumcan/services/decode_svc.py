@@ -10,6 +10,7 @@ from drumcan.canfd.brs import describe as describe_brs
 from drumcan.canfd.brs import normalize_bit, rate_agrees
 from drumcan.canfd.crc_fd import crc_matches
 from drumcan.canfd.cuts import watch
+from drumcan.canfd.cuts.witness import armed_note
 from drumcan.canfd.dlc import describe as describe_dlc
 from drumcan.canfd.dlc import length_for_dlc
 from drumcan.canfd.esi import esi_against_registry, esi_meaning
@@ -282,8 +283,11 @@ def judge(conn, body: dict) -> dict:
         "folio_count": 0,
         "load_pct": None,
         "threshold_pct": float(channel["load_threshold_pct"]) if channel else None,
+        "bench_case": str(body.get("bench_case") or "").strip() or None,
     }
     cut = watch(snapshot)
+    half_note = armed_note(cut["notes"], 13)
+    half_write = half_note["mutation"] if half_note is not None else None
     disposition = "scrap"
     clean = False
     if not bag and relation in ("first", "next", "gap") and wire is not None:
@@ -336,6 +340,7 @@ def judge(conn, body: dict) -> dict:
         "cut_watch": cut["notes"],
         "armed_cuts": cut["armed_cuts"],
         "cut_mutated": cut["cut_mutated"],
+        "half_write": half_write,
         "fd": fd,
     }
 

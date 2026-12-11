@@ -37,6 +37,7 @@ REASON_TEXT: dict[str, str] = {
     "seq_clash": "同一序号下载荷与已入册的那一帧不同",
     "seq_late": "序号复用已经超出重传窗口",
     "pair_broken": "录包册页与册脊没有成对落库",
+    "half_folio": "录包半写：册页关键载荷字段残缺，禁止冒充完整正式页",
 }
 
 

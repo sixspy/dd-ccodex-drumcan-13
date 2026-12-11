@@ -27,3 +27,8 @@ class FeedIn(BaseModel):
     crc_hex: str | None = None
     raw_dyn_bits: str | None = None
     fd: bool = True
+    bench_case: str | None = None
+
+
+class RecoverIn(BaseModel):
+    payload_hex: str | None = None

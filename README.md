@@ -32,6 +32,13 @@ python scripts/count_loc.py
 
 登录、CAN 帧投喂、帧解码预览、正式录包册、废帧匣、总线负载板。
 
+## drumcan-13 半写台架
+
+台架样本 `fixtures/bench_dc_half_13.json`（DC-HALF-13）。投喂体带 `"bench_case": "DC-HALF-13"`
+即武装切口十三：模拟册脊已登记、册页载荷残缺的半写。敲定口径为乙路径——残页退入废帧匣，
+补齐确认前正式完整页零增；`POST /api/scrap/{id}/recover` 只接受齐套完整载荷，缺字段确认一律 409。
+测试见 `tests/test_half_folio_drumcan13.py`。
+
 ## 技术栈
 
 FastAPI、Vue 3、SQLite。单服务容器，端口 15311。
